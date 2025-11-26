@@ -71,7 +71,7 @@ graph TB
 
     subgraph "Student Phase (Distillation)"
         C --> D[SageMaker Training]
-        D --> E[Student Model<br/>(MobileBERT)]
+        D --> E[Student Model<br>MobileBERT]
     end
 
     subgraph "Deployment Phase (IaC)"
