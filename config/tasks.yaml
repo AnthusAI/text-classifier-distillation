@@ -1,0 +1,147 @@
+# Multi-Task Text Classifier Configuration
+
+# LLM Configuration for data generation
+llm:
+  provider: openai  # for litellm routing
+  generation_model: gpt-4o-mini
+  review_model: gpt-4o-mini
+  temperature: 0.7
+  max_tokens: 150  # Per example (multiplied by batch_size)
+  batch_size: 20   # Generate 20 examples per LLM call
+
+# Model Configuration
+model:
+  base_model: google/mobilebert-uncased
+  max_length: 128
+  batch_size: 16
+  num_epochs: 5
+  learning_rate: 2e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  early_stopping_patience: 3  # Stop if no improvement for 3 epochs
+  early_stopping_threshold: 0.001  # Minimum delta for improvement
+
+# Data Generation Configuration
+data:
+  examples_per_class: 2000  # default, can override per task
+  s3_bucket: null  # auto-create if not specified
+  s3_prefix: training-data
+  length_range: [20, 128]  # vary text lengths for diversity
+  validation_split: 0.1
+  test_split: 0.1
+
+# Deployment Configuration
+deployment:
+  endpoint_name: multi-task-classifier
+  memory_mb: 6144  # Maximum for SageMaker Serverless (more compute power)
+  max_concurrency: 10
+  training_instance_type: ml.g4dn.2xlarge  # GPU instance (1x NVIDIA T4, more CPU/RAM)
+  training_instance_count: 1
+
+# Classification Tasks
+# Each task is a binary classification problem
+tasks:
+  - id: image_processing_question
+    description: "Is the input text a question about image processing?"
+    positive_instruction: |
+      Generate questions about image processing, computer vision, and image manipulation.
+      Topics: blurring, filtering, edge detection, resizing, cropping, color conversion, image enhancement.
+
+      DIVERSITY REQUIREMENTS:
+      - Sentence structure: Mix questions (60%), statements (20%), incomplete phrases (20%)
+      - Question words: Vary "How", "What", "Can I", "Need help", "Looking for", "Any way to"
+      - Length: 20% short (3-6 words), 60% medium (7-15 words), 20% long (16-30 words)
+      - Style: professional (40%), casual (40%), abbreviated/terse (20%)
+      - Examples:
+        * "How do I resize images?"
+        * "image rotation in opencv"
+        * "Need to convert PNG to JPEG format"
+        * "Best library for applying filters to photos?"
+    negative_instruction: |
+      Generate questions about topics OTHER than image processing.
+      Topics: databases, web dev, APIs, authentication, ML (non-vision), deployment, testing.
+
+      DIVERSITY REQUIREMENTS - MATCH THE POSITIVE DISTRIBUTION:
+      - Sentence structure: Mix questions (60%), statements (20%), incomplete phrases (20%)
+      - Question words: Same variety as positive class
+      - Length: Same distribution as positive class (20% short, 60% medium, 20% long)
+      - Style: Same mix (40% professional, 40% casual, 20% terse)
+      - CRITICAL: Include questions that start with "How" but aren't about images (e.g., "How do I configure SSL?")
+    examples_per_class: 2000
+
+  - id: new_account_problem
+    description: "Is the input text about problems with a new account?"
+    positive_instruction: |
+      Generate messages SPECIFICALLY about problems creating or accessing a NEWLY CREATED account.
+      Include phrases like: "just signed up", "just created", "just registered", "new account",
+      "after signup", "can't activate", "verification email not received", "activation link doesn't work".
+      Examples: "I just signed up but can't log in", "My new account won't activate",
+      "The verification email never arrived after I registered".
+      Use both formal and informal language. Include frustrated or confused tones.
+    negative_instruction: |
+      Generate messages about topics COMPLETELY UNRELATED to account creation or login.
+      Include: billing questions, feature requests, how-to questions, product information,
+      feedback, suggestions, general inquiries, shipping questions, refund requests.
+      DO NOT mention: signup, login, password, account access, verification, activation.
+      Examples: "How much does the premium plan cost?", "Can you add dark mode?",
+      "Where can I find the documentation?", "What's your refund policy?".
+    examples_per_class: 2000
+
+  - id: technical_error_report
+    description: "Is the input text reporting a technical error or bug?"
+    positive_instruction: |
+      Generate messages reporting technical errors, bugs, crashes, or system failures.
+
+      DIVERSITY REQUIREMENTS:
+      - Format: Terse error strings (40%), verbose descriptions (40%), mixed (20%)
+      - Terse examples: "Getting 500 error", "NullPointerException on startup", "Database connection timeout"
+      - Verbose examples: "I'm experiencing an issue where...", "The application crashes when I..."
+      - Include: HTTP errors (404, 500, 503), exceptions, crashes, timeout errors, connection failures
+      - Length: 30% short (3-8 words), 50% medium (9-20 words), 20% long (21-40 words)
+      - Technical depth: Mix detailed stack traces with simple "it's broken" messages
+      - Examples:
+        * "Getting a 500 Internal Server Error"
+        * "App crashes when clicking submit"
+        * "Database connection timeout error"
+        * "I'm getting an error message that says NullPointerException"
+    negative_instruction: |
+      Generate messages that are NOT error reports.
+      Topics: feature requests, how-to questions, account issues, documentation, pricing, general inquiries.
+
+      DIVERSITY REQUIREMENTS - MATCH THE POSITIVE DISTRIBUTION:
+      - Format: Mix terse (40%), verbose (40%), mixed (20%)
+      - Length: Same distribution (30% short, 50% medium, 20% long)
+      - CRITICAL: Include technical terms without errors (e.g., "How do I configure PostgreSQL?", "What's the API rate limit?")
+    examples_per_class: 2000
+
+  - id: urgent_request
+    description: "Is the input text expressing urgency or time sensitivity?"
+    positive_instruction: |
+      Generate messages expressing urgency or time pressure.
+
+      DIVERSITY REQUIREMENTS:
+      - Explicit urgency (50%): Include words like "ASAP", "urgent", "immediately", "critical", "URGENT:", "emergency"
+      - Implicit urgency (50%): NO urgency keywords, but convey urgency through context
+        * "Production is down, users can't access"
+        * "Client meeting in 1 hour, need this working"
+        * "System offline, losing revenue"
+        * "Emergency: customers affected"
+      - Style: ALL CAPS (20%), Capitalized (30%), normal case (50%)
+      - Punctuation: exclamation marks (40%), normal (60%)
+      - Length: short/terse (40%), medium (40%), detailed (20%)
+      - Examples:
+        * "URGENT: Production is down, need help NOW!"
+        * "Emergency: system offline, users can't access"
+        * "Critical issue, client meeting in 1 hour"
+        * "Need immediate assistance, this can't wait"
+    negative_instruction: |
+      Generate messages without urgency or time pressure.
+      Topics: general questions, how-to, feature requests, feedback, casual discussions.
+
+      DIVERSITY REQUIREMENTS - MATCH POSITIVE DISTRIBUTION:
+      - Length: Same mix (40% short, 40% medium, 20% detailed)
+      - Style: Same mix of caps, punctuation
+      - CRITICAL: Include technical/error messages without urgency (e.g., "Getting 404 errors", "Database timeout")
+      - CRITICAL: Include questions about technical topics (e.g., "Can you explain JWT authentication?")
+      - Examples should look similar in structure but lack urgency semantics
+    examples_per_class: 2000
